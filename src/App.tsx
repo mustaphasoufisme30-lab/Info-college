@@ -100,8 +100,7 @@ export default function App() {
       setShowPinModal(true);
     }
   };
-
-  const handleUnlockProf = async () => {
+    const handleUnlockProf = async () => {
   try {
     const { signInProfWithGoogle } = await import('./firebase');
     await signInProfWithGoogle();
@@ -110,8 +109,15 @@ export default function App() {
     return;
   }
   setIsProfMode(true);
+  setShowPinModal(false);
+  setShowParentModal(false);
+  setActiveTab('prof');
+};
+    
+    
 
-  const handleOpenLessonFromHome = (lesson: Lesson) => {
+  
+    const handleOpenLessonFromHome = (lesson: Lesson) => {
     setHomeLessonId(lesson.id);
     setActiveTab('lecons');
   };
