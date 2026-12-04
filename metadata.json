@@ -1,0 +1,8 @@
+{
+  "name": "INFORMATIQUE COLLÈGE",
+  "description": "Plateforme éducative interactive d'informatique au collège (1APIC, 2APIC, 3APIC) — Microsoft Word, Microsoft Excel, leçons, quiz et suivi scolaire par Prof Mahfoud Mustapha.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
