@@ -20,8 +20,9 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
 export async function signInProfWithGoogle() {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  const { signInWithRedirect } = await import('firebase/auth');
+  await signInWithRedirect(auth, googleProvider);
+
 }
 
 export async function signOutProf() {
