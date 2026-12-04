@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 
 // Configuration Firebase de l'application INFORMATIQUE COLLÈGE (projet informatique-college)
 const firebaseConfig = {
@@ -15,7 +16,21 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
 
+export async function signInProfWithGoogle() {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+export async function signOutProf() {
+  await signOut(auth);
+}
+
+export { onAuthStateChanged };
+
+// ... LE RESTE DE TON FICHIER, tu le laisses comme avant, à partir de STUDENT_ID_KEY
 const STUDENT_ID_KEY = 'infocollege_student_id';
 const PENDING_REQ_KEY = 'infocollege_pending_request_id';
 const PARENT_ID_KEY = 'infocollege_parent_id';
