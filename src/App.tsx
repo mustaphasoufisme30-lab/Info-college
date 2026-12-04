@@ -25,17 +25,17 @@ import { useLanguage } from './context/LanguageContext';
 
 export default function App() {
   const { t } = useLanguage();
+  
   useEffect(() => {
-  import('./firebase').then(async ({ auth, getRedirectResult }) => {
-    try {
-      const result = await getRedirectResult(auth);
-      if (result?.user) {
-        setIsProfMode(true);
-        setActiveTab('prof');
-      }
-    } catch {}
-  });
+  const profSaved = localStorage.getItem('profMode');
+  if (profSaved === 'true') {
+    setIsProfMode(true);
+    setActiveTab('prof');
+  }
 }, []);
+
+
+    
   const data = useCollegeData();
 
   const [studentId, setStudentId] = useState<string | null>(() => getSavedStudentId());
