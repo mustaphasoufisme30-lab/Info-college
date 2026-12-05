@@ -1,244 +1,360 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink, FileText, Download } from 'lucide-react';
-import type { Lesson } from '../types';
-import { formatAnneeCollege, resolveRechercheLink } from '../utils/collegeLogic';
+import {
+  Download,
+  FileUp,
+  Trash2,
+  CheckCircle2,
+  RefreshCw,
+} from 'lucide-react';
+import type { Lesson, School } from '../types';
+import {
+  compressImageToBase64,
+  readSmallPdfAsDataUrl,
+} from '../utils/mediaAndPdf';
 import { useLanguage } from '../context/LanguageContext';
-import { formatLevelForLang, getTranslatedLessonTitle } from '../utils/i18n';
 
 interface LessonRechercheTabProps {
   lesson: Lesson;
+  school: School | null;
   isProfMode: boolean;
-  onBackToLessons: () => void;
-  onOpenEditRecherche?: (lesson: Lesson) => void;
-  onDeleteRecherche?: (lesson: Lesson) => Promise<void>;
+  onUpdateLesson: (lessonId: string, patch: Partial<Lesson>) => Promise<void>;
 }
 
 export function LessonRechercheTab({
   lesson,
   isProfMode,
-  onBackToLessons,
-  onOpenEditRecherche,
-  onDeleteRecherche,
+  onUpdateLesson,
 }: LessonRechercheTabProps) {
-  const { lang, t } = useLanguage();
-  const translatedTitle = getTranslatedLessonTitle(lesson, lang);
-  const rawUrl = (lesson.recherche_URL ?? '').trim();
-  const [iframeBlocked, setIframeBlocked] = useState(false);
-  const [iframeLoaded, setIframeLoaded] = useState(false);
+  const { t } = useLanguage();
+
+  const [draftText, setDraftText] = useState(
+    (lesson as any).recherche || ''
+  );
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [savingManual, setSavingManual] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setIframeBlocked(false);
-    setIframeLoaded(false);
-  }, [lesson.id, rawUrl]);
+    setDraftText((lesson as any).recherche || '');
+    setUploadStatus(null);
+    setUploadError(null);
+    setConfirmDelete(false);
+  }, [lesson.id]);
 
-  const handleDelete = async () => {
-    if (!onDeleteRecherche) return;
-    setDeleting(true);
+  // ===== 1. FICHIER / IMAGE - COPIÉ DU RÉSUMÉ QUI MARCHE =====
+  const handleManualFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError(null);
+    setUploadStatus(null);
+    setSavingManual(true);
+
     try {
-      await onDeleteRecherche(lesson);
+      if (file.type === 'application/pdf') {
+        const { dataUrl, sizeKb } = await readSmallPdfAsDataUrl(file);
+        await onUpdateLesson(lesson.id, {
+          recherche_URL: dataUrl,
+          rechercheFileName: file.name,
+          rechercheFileType: 'pdf',
+          statut: 'publie',
+        } as any);
+        setUploadStatus(
+          `PDF « ${file.name} » (${sizeKb} Ko) enregistré dans Firestore et visible par les élèves !`
+        );
+      } else if (file.type.startsWith('image/')) {
+        const { dataUrl, sizeKb } = await compressImageToBase64(file, 1000, 0.75);
+        await onUpdateLesson(lesson.id, {
+          recherche_URL: dataUrl,
+          rechercheFileName: file.name,
+          rechercheFileType: 'image',
+          statut: 'publie',
+        } as any);
+        setUploadStatus(
+          `Image « ${file.name} » (${sizeKb} Ko) enregistrée dans Firestore et visible par les élèves !`
+        );
+      } else {
+        setUploadError(
+          'Sélectionne uniquement un fichier PDF ou une image (JPG, PNG, WebP).'
+        );
+      }
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Erreur lors de l'import du fichier."
+      );
+    } finally {
+      setSavingManual(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveManualFile = async () => {
+    setSavingManual(true);
+    try {
+      await onUpdateLesson(lesson.id, {
+        recherche_URL: '',
+        rechercheFileName: '',
+        rechercheFileType: '',
+      } as any);
+      setUploadStatus('Fichier supprimé.');
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  // ===== 2. TEXTE - COPIÉ DU RÉSUMÉ =====
+  const handlePublishRecherche = async () => {
+    if (!draftText.trim() && !(lesson as any).recherche_URL) {
+      setUploadError(
+        'Écris la recherche (ou importe un document) avant de publier.'
+      );
+      return;
+    }
+    setPublishing(true);
+    setUploadError(null);
+    try {
+      await onUpdateLesson(lesson.id, {
+        recherche: draftText.trim(),
+        statut: 'publie',
+      } as any);
+      setUploadStatus(
+        '✅ Recherche enregistrée ! Tous les élèves de ce niveau la voient immédiatement.'
+      );
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    setPublishing(true);
+    try {
+      await onUpdateLesson(lesson.id, {
+        recherche: draftText,
+      } as any);
+      setUploadStatus('Brouillon de la recherche sauvegardé dans Firestore.');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleDeletePermanently = async () => {
+    setDeleting(true);
+    setUploadError(null);
+    setUploadStatus(null);
+    try {
+      await onUpdateLesson(lesson.id, {
+        recherche: '',
+        recherche_URL: '',
+        rechercheFileName: '',
+        rechercheFileType: '',
+      } as any);
+      setDraftText('');
+      setConfirmDelete(false);
+      setUploadStatus('🗑️ La recherche a été supprimée définitivement.');
+    } catch {
+      setUploadError('Impossible de supprimer la recherche dans Firestore.');
     } finally {
       setDeleting(false);
     }
   };
 
-  // ===== NOUVEAU : Récupérer Texte + Fichier =====
-  const anyLesson = lesson as any;
-  // 1. Texte : soit dans le nouveau champ, soit dans l'astuce RECHERCHE_TEXTE:
-  let texteRecherche = (anyLesson.recherche_Texte || anyLesson.recherche_texte || '').trim();
-  if (!texteRecherche && rawUrl.startsWith('RECHERCHE_TEXTE:')) {
-    texteRecherche = rawUrl.replace('RECHERCHE_TEXTE:', '').trim();
-  }
-  // 2. Fichier : soit dans le nouveau champ, soit si le lien est un fichier data:
-  const fichierData = anyLesson.recherche_FichierData || anyLesson.recherche_Fichier || (rawUrl.startsWith('data:') ? rawUrl : '');
-  const fichierNom = anyLesson.recherche_FichierNom || anyLesson.recherche_Fichier_Name || 'Fichier de la recherche';
-  const isImageFichier = fichierData && fichierData.startsWith('data:image');
-  const isPdfFichier = fichierData && (fichierData.startsWith('data:application/pdf') || fichierNom.toLowerCase().endsWith('.pdf'));
+  const rechercheUrl = (lesson as any).recherche_URL || '';
+  const rechercheTexte = (lesson as any).recherche || '';
+  const rechercheFileName = (lesson as any).rechercheFileName || '';
+  const rechercheFileType = (lesson as any).rechercheFileType || '';
 
-  const aTexte = texteRecherche !== '';
-  const aFichier = !!fichierData;
-  const aLienClassique = !!rawUrl && !rawUrl.startsWith('RECHERCHE_TEXTE:') && !rawUrl.startsWith('data:');
-
-  // Si rien du tout : pas de recherche
-  if (!aTexte && !aFichier && !aLienClassique) {
-    return (
-      <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center space-y-4">
-        <div className="text-5xl" aria-hidden="true">🔍</div>
-        <h2 className="font-display text-xl font-extrabold text-slate-900">{t.rechercheNoneTitle}</h2>
-        <p className="text-sm text-slate-600 max-w-md mx-auto">{isProfMode ? t.rechercheNoneProf : t.rechercheNoneStudent}</p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          {isProfMode && onOpenEditRecherche && (
-            <button type="button" onClick={() => onOpenEditRecherche(lesson)} className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm transition-colors">
-              <span>{t.lessonsAddRecherche}</span>
-            </button>
-          )}
-          <button type="button" onClick={onBackToLessons} className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold inline-flex items-center gap-2 transition-colors">
-            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-            <span>{t.lessonsBackToLessons}</span>
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  // ===== NOUVEAU : Affichage TEXTE + FICHIER (sans lien) =====
-  if (aTexte || aFichier) {
-    return (
-      <section data-testid="lesson-recherche-viewer" className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold text-blue-600 uppercase tracking-wide">
-              🔍 {t.lessonsTabRecherche} · {lang === 'fr' ? formatAnneeCollege(lesson.classe) : formatLevelForLang(lesson.classe, lang)} ({lesson.classe})
-            </p>
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">{translatedTitle}</h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {isProfMode && onOpenEditRecherche && (
-              <button type="button" onClick={() => onOpenEditRecherche(lesson)} className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors">
-                <span>{t.lessonsEditBtn}</span>
-              </button>
-            )}
-            {isProfMode && onDeleteRecherche && (
-              <button type="button" disabled={deleting} onClick={handleDelete} className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors">
-                <span>{deleting ? '…' : t.lessonsDeleteBtn}</span>
-              </button>
-            )}
-            <button type="button" onClick={onBackToLessons} className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors">
-              <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-              <span>{t.lessonsBackToLessons}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* TEXTE DE LA RECHERCHE */}
-        {aTexte && (
-          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5">
-            <p className="flex items-center gap-2 text-sm font-extrabold text-emerald-900 mb-3">
-              <FileText className="w-5 h-5" /> ✍️ La recherche du professeur :
-            </p>
-            <p className="text-sm sm:text-base text-slate-900 leading-relaxed whitespace-pre-wrap bg-white rounded-xl border border-emerald-100 p-4">
-              {texteRecherche}
-            </p>
-          </div>
-        )}
-
-        {/* FICHIER / IMAGE */}
-        {aFichier && (
-          <div className="rounded-2xl bg-purple-50 border border-purple-200 p-5 space-y-3">
-            <p className="text-sm font-extrabold text-purple-900">📎 Fichier joint : {fichierNom}</p>
-            {isImageFichier ? (
-              <img src={fichierData} alt="Recherche" className="w-full max-h-[500px] object-contain rounded-xl bg-white border" />
-            ) : isPdfFichier ? (
-              <iframe src={fichierData} title="PDF Recherche" className="w-full h-[500px] rounded-xl bg-white border" />
-            ) : null}
-            <a href={fichierData} download={fichierNom} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold">
-              <Download className="w-4 h-4" /> Télécharger le fichier
-            </a>
-          </div>
-        )}
-
-        {/* Si en plus il y a un ancien lien, on l'affiche aussi */}
-        {aLienClassique && (
-          <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4 text-center">
-            <a href={rawUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold">
-              <span>🔗 Ouvrir la recherche</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          </div>
-        )}
-      </section>
-    );
-  }
-
-  // ===== ANCIEN CODE : Pour les vieux liens (Drive / YouTube) =====
-  const resolved = resolveRechercheLink(rawUrl);
-  const isVideoEmbed = resolved.kind === 'drive' || resolved.kind === 'youtube';
+  const hasPublished =
+    lesson.statut === 'publie' &&
+    (Boolean(rechercheTexte.trim()) || Boolean(rechercheUrl));
 
   return (
-    <section data-testid="lesson-recherche-viewer" className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold text-blue-600 uppercase tracking-wide">
-            🔍 {t.lessonsTabRecherche} · {lang === 'fr' ? formatAnneeCollege(lesson.classe) : formatLevelForLang(lesson.classe, lang)} ({lesson.classe}) · {resolved.providerLabel}
-          </p>
-          <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">{translatedTitle}</h2>
+    <div className="space-y-8 w-full min-w-0">
+      <section className="w-full max-w-[800px] mx-auto bg-white rounded-[16px] border border-slate-200/90 shadow-sm p-5 overflow-x-hidden box-border">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+          <div>
+            <h3 className="text-[22px] sm:text-[26px] font-extrabold text-[#1E3A8A] leading-snug">
+              🔍 Recherche
+            </h3>
+            <p className="text-[13px] font-semibold text-[#6B7280] mt-1">
+              {lesson.niveau} · {lesson.matiere || 'Informatique'}
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isProfMode && onOpenEditRecherche && (
-            <button type="button" onClick={() => onOpenEditRecherche(lesson)} className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors">
-              <span>{t.lessonsEditBtn}</span>
-            </button>
-          )}
-          {isProfMode && onDeleteRecherche && (
-            <button type="button" disabled={deleting} onClick={handleDelete} className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors">
-              <span>{deleting ? '…' : t.lessonsDeleteBtn}</span>
-            </button>
-          )}
-          <button type="button" onClick={onBackToLessons} className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors">
-            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-            <span>{t.lessonsBackToLessons}</span>
-          </button>
-        </div>
-      </div>
 
-      {isVideoEmbed ? (
-        <div className="space-y-4">
-          <div className="relative w-full aspect-video min-h-[240px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-950">
-            {!iframeLoaded && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-white/90 gap-2 pointer-events-none">
-                <span className="text-3xl" aria-hidden="true">🎬</span>
-                <p className="text-xs sm:text-sm font-bold">{t.rechercheLoadingVideo(resolved.providerLabel)}</p>
+        {uploadStatus && (
+          <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm font-bold text-emerald-700 flex items-start gap-2">
+            <CheckCircle2 className="w-5 h-5 shrink-0 mt-[1px]" />
+            <span>{uploadStatus}</span>
+          </div>
+        )}
+        {uploadError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-bold text-rose-700"
+          >
+            ⚠️ {uploadError}
+          </div>
+        )}
+
+        {/* ===== PARTIE PROF ===== */}
+        {isProfMode && (
+          <div className="space-y-4 mb-5 pb-5 border-b border-slate-100">
+            <label className="block text-sm font-bold text-slate-700">
+              ✍️ Texte de la recherche
+            </label>
+            <textarea
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder="✍️ Écris la recherche ici... Ex : Cherche 3 exemples d'algorithmes dans la vie quotidienne..."
+              rows={5}
+              className="w-full rounded-xl border border-slate-300 p-3 text-[15px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <label className="inline-flex items-center gap-2 px-4 py-[10px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold cursor-pointer transition-colors">
+                <FileUp className="w-4 h-4" />
+                📎 Joindre Fichier / Image
+                <input
+                  type="file"
+                  accept="application/pdf,image/*"
+                  onChange={handleManualFileChange}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                disabled={publishing}
+                className="px-4 py-[10px] rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-sm font-bold disabled:opacity-60"
+              >
+                💾 Brouillon
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePublishRecherche}
+                disabled={publishing || savingManual}
+                className="px-4 py-[10px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                {publishing ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
+                {publishing ? 'Enregistrement...' : '✅ Enregistrer / Publier'}
+              </button>
+
+              {(rechercheTexte || rechercheUrl) && !confirmDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="px-4 py-[10px] rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-sm font-bold inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-4 h-4" /> Supprimer
+                </button>
+              )}
+            </div>
+
+            {savingManual && (
+              <p className="text-sm font-bold text-blue-600">
+                ⏳ Enregistrement du fichier...
+              </p>
+            )}
+
+            {confirmDelete && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-sm font-bold text-rose-700">
+                  Tu veux vraiment supprimer la recherche ?
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-3 py-2 rounded-lg bg-white border text-sm font-bold"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    onClick={handleDeletePermanently}
+                    disabled={deleting}
+                    className="px-3 py-2 rounded-lg bg-rose-600 text-white text-sm font-bold disabled:opacity-60"
+                  >
+                    {deleting ? 'Suppression...' : 'Oui, supprimer'}
+                  </button>
+                </div>
               </div>
             )}
-            <iframe src={resolved.embedUrl} title={translatedTitle} className="relative z-10 w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen onLoad={() => setIframeLoaded(true)} onError={() => setIframeBlocked(true)} />
+
+            {rechercheUrl && (
+              <div className="rounded-xl bg-slate-50 border p-3 flex items-center justify-between gap-3">
+                <span className="text-sm font-bold truncate">
+                  📎 {rechercheFileName || 'Fichier joint'}
+                </span>
+                <button
+                  onClick={handleRemoveManualFile}
+                  className="text-sm font-bold text-rose-600 shrink-0"
+                >
+                  Retirer fichier
+                </button>
+              </div>
+            )}
           </div>
-          {iframeBlocked && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 text-center space-y-3">
-              <p className="text-sm font-bold text-slate-900">{t.rechercheBlockedMsg}</p>
-              <a href={resolved.originalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-sm transition-colors">
-                <span>{t.rechercheOpenExternal}</span>
-                <ExternalLink className="w-4 h-4" aria-hidden="true" />
-              </a>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {!iframeBlocked ? (
-            <>
-              <div className="relative w-full h-[460px] sm:h-[560px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-50">
-                {!iframeLoaded && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-600 gap-2 p-6 text-center pointer-events-none">
-                    <span className="text-3xl" aria-hidden="true">🌐</span>
-                    <p className="text-sm font-bold text-slate-800">Chargement de la recherche dans INFORMATIQUE COLLÈGE…</p>
-                    <p className="text-xs text-slate-500">Si la page reste vide, utilise le bouton « 🔗 Ouvrir la recherche » juste en dessous.</p>
-                  </div>
-                )}
-                <iframe src={resolved.embedUrl} title={`Recherche : ${lesson.titre}`} className="relative z-10 w-full h-full border-0 bg-white" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="no-referrer" onLoad={() => setIframeLoaded(true)} onError={() => setIframeBlocked(true)} />
-              </div>
-              <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-slate-900">Ce site ne peut pas s&apos;afficher ici. Clique pour ouvrir la recherche :</p>
-                  <button type="button" onClick={() => setIframeBlocked(true)} className="text-xs font-semibold text-blue-700 hover:underline">Masquer l&apos;aperçu bloqué</button>
-                </div>
-                <a href={resolved.originalUrl} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-sm transition-colors">
-                  <span>🔗 Ouvrir la recherche</span>
-                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+        )}
+
+        {/* ===== PARTIE ÉLÈVE - AFFICHAGE ===== */}
+        {!hasPublished ? (
+          <div className="rounded-[16px] bg-[#FFFBEB] border border-[#FDE68A] p-6 text-center">
+            <div className="text-5xl mb-3">🔍💻</div>
+            <p className="text-lg font-extrabold text-[#1E3A8A]">
+              Pas encore de recherche
+            </p>
+            <p className="text-sm text-[#6B7280] mt-1">
+              {isProfMode
+                ? 'Écris la recherche ou joins un fichier, puis publie.'
+                : 'Ton professeur n’a pas encore publié de recherche pour cette leçon.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {rechercheTexte && (
+              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-slate-800">
+                {rechercheTexte}
+              </p>
+            )}
+
+            {rechercheUrl &&
+              (rechercheFileType === 'pdf' ? (
+                <a
+                  href={rechercheUrl}
+                  download={rechercheFileName || 'recherche.pdf'}
+                  className="inline-flex items-center gap-2 px-4 py-[10px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
+                >
+                  <Download className="w-4 h-4" />
+                  Télécharger {rechercheFileName || 'le fichier'}
                 </a>
-              </div>
-            </>
-          ) : (
-            <div className="rounded-2xl bg-blue-50 border-2 border-blue-200 p-8 text-center space-y-4">
-              <div className="text-5xl" aria-hidden="true">🌐</div>
-              <p className="font-display text-lg font-extrabold text-slate-900 max-w-lg mx-auto">Ce site ne peut pas s&apos;afficher ici. Clique pour ouvrir la recherche :</p>
-              <a href={resolved.originalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-base font-extrabold shadow-sm transition-colors">
-                <span>🔗 Ouvrir la recherche</span>
-                <ExternalLink className="w-5 h-5" aria-hidden="true" />
-              </a>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
+              ) : (
+                <div className="space-y-2">
+                  <img
+                    src={rechercheUrl}
+                    alt="Recherche"
+                    className="w-full rounded-xl border border-slate-200"
+                  />
+                  <a
+                    href={rechercheUrl}
+                    download={rechercheFileName || 'recherche.png'}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold"
+                  >
+                    <Download className="w-4 h-4" /> Télécharger l’image
+                  </a>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+    </div>
   );
-}
+  }
