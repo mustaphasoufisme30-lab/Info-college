@@ -606,6 +606,9 @@ export function LessonsView({
             onSave={handleSaveRecherche}
             onClose={() => setRechercheModalTarget(null)}
           />
+
+        <LessonRechercheTab lesson={lesson} school={school} isProfMode={isProfMode} onUpdateLesson={onUpdateLesson} />
+      
         )}
 
         {isProfMode && lessonToDelete && (
