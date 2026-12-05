@@ -15,6 +15,8 @@ import {
   RefreshCw,
   MessageSquare,
   Search,
+  ExternalLink,
+  Plus,
 } from 'lucide-react';
 import type {
   GroupeClasse,
@@ -40,12 +42,19 @@ import {
   formatProfStudentNames,
   formatShortDate,
   getCollegeLevel,
+  getLessonsWithRecherche,
   hasStudentPhoto,
+  resolveRechercheLink,
 } from '../utils/collegeLogic';
 import { compressImageToBase64 } from '../utils/mediaAndPdf';
 import { useLanguage } from '../context/LanguageContext';
-import { formatLevelForLang, formatTargetGroupForLang } from '../utils/i18n';
+import {
+  formatLevelForLang,
+  formatTargetGroupForLang,
+  getTranslatedLessonTitle,
+} from '../utils/i18n';
 import { StudentAvatar } from './StudentAvatar';
+import { ProfRechercheForm } from './ProfRechercheForm';
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -85,10 +94,12 @@ interface ProfDashboardViewProps {
   onDeleteStudent: (studentId: string) => Promise<void>;
   onUpdateStudentPhoto: (studentId: string, photoUrl: string) => Promise<void>;
   onRegenerateStudentCode: (student: Student) => Promise<string>;
+  onSaveRecherche: (lessonId: string, rechercheUrl: string, fallbackSchoolCode?: string) => Promise<void>;
+  onOpenLessonRecherche: (lesson: Lesson) => void;
   onExitProfMode: () => void;
 }
 
-type ProfSection = 'dashboard' | 'results' | 'requests' | 'settings';
+type ProfSection = 'dashboard' | 'recherches' | 'results' | 'requests' | 'settings';
 
 export function ProfDashboardView({
   schools,
@@ -103,12 +114,20 @@ export function ProfDashboardView({
   onDeleteStudent,
   onUpdateStudentPhoto,
   onRegenerateStudentCode,
+  onSaveRecherche,
+  onOpenLessonRecherche,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
   const [section, setSection] = useState<ProfSection>(
     requests.length > 0 ? 'requests' : 'dashboard'
   );
+  const [rechercheFilterClasse, setRechercheFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
+  const [rechercheModalTarget, setRechercheModalTarget] = useState<{
+    lesson?: Lesson | null;
+    classe?: NiveauClasse | null;
+  } | null>(null);
+  const [rechercheNotice, setRechercheNotice] = useState<string | null>(null);
   const [studentSearch, setStudentSearch] = useState('');
   const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
   const [filterGroupe, setFilterGroupe] = useState<'Tous' | GroupeClasse>('Tous');
@@ -155,6 +174,26 @@ export function ProfDashboardView({
   }, [currentSchool?.id, currentSchool?.nomEcole, currentSchool?.codeEcole]);
 
   const stats = computeDashboardStats(students, results);
+  const allRecherches = getLessonsWithRecherche(lessons);
+  const filteredRecherches = allRecherches.filter((l) =>
+    rechercheFilterClasse === 'Toutes' ? true : (l.classe || l.niveau) === rechercheFilterClasse
+  );
+
+  const handleSaveDashboardRecherche = async (lessonId: string, rechercheUrl: string) => {
+    const targetLesson = lessons.find((l) => l.id === lessonId);
+    const fallbackCode = targetLesson?.codeEcole || currentSchool?.codeEcole || '';
+    await onSaveRecherche(lessonId, rechercheUrl, fallbackCode);
+    setRechercheNotice(
+      targetLesson
+        ? `✅ Recherche sauvegardée pour « ${targetLesson.titre} » (${targetLesson.classe}) et publiée pour les élèves !`
+        : '✅ Recherche sauvegardée et publiée pour les élèves !'
+    );
+  };
+
+  const handleDeleteDashboardRecherche = async (lesson: Lesson) => {
+    await onSaveRecherche(lesson.id, '');
+    setRechercheNotice(`🗑️ Recherche supprimée pour « ${lesson.titre} ».`);
+  };
 
   const filteredStudents = filterValidatedStudentsForProf(students, {
     searchQuery: studentSearch,
@@ -304,6 +343,23 @@ export function ProfDashboardView({
         >
           <Users className="w-4 h-4" aria-hidden="true" />
           <span>Élèves ({students.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-testid="prof-tab-recherches"
+          aria-selected={section === 'recherches'}
+          onClick={() => setSection('recherches')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'recherches'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Search className="w-4 h-4" aria-hidden="true" />
+          <span>
+            {t.profRecherchesTab} ({allRecherches.length})
+          </span>
         </button>
         <button
           type="button"
@@ -659,6 +715,157 @@ export function ProfDashboardView({
         </section>
       )}
 
+      {/* SECTION 1B : RECHERCHES PUBLIÉES (SYNCHRONISÉES AVEC MES LEÇONS ET L'ESPACE ÉLÈVE) */}
+      {section === 'recherches' && (
+        <section
+          data-testid="prof-dashboard-recherches"
+          className="bg-white rounded-3xl border border-indigo-200 p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900">
+                {t.profRecherchesTitle} ({allRecherches.length})
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl">
+                {t.profRecherchesSub}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filtrer les recherches par niveau"
+                value={rechercheFilterClasse}
+                onChange={(e) =>
+                  setRechercheFilterClasse(e.target.value as 'Toutes' | NiveauClasse)
+                }
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="Toutes">{t.profAllClasses}</option>
+                {CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  setRechercheModalTarget({
+                    lesson: null,
+                    classe: rechercheFilterClasse !== 'Toutes' ? rechercheFilterClasse : null,
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>{t.lessonsAddRecherche}</span>
+              </button>
+            </div>
+          </div>
+
+          {rechercheNotice && (
+            <div
+              role="status"
+              className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm font-bold text-emerald-800 flex items-center justify-between gap-3"
+            >
+              <span>{rechercheNotice}</span>
+              <button
+                type="button"
+                onClick={() => setRechercheNotice(null)}
+                className="text-xs font-bold text-emerald-700 hover:underline shrink-0"
+              >
+                OK
+              </button>
+            </div>
+          )}
+
+          {filteredRecherches.length === 0 ? (
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center space-y-3">
+              <div className="text-4xl" aria-hidden="true">
+                🔍
+              </div>
+              <p className="text-sm font-bold text-slate-700">{t.profRecherchesEmpty}</p>
+              <button
+                type="button"
+                onClick={() =>
+                  setRechercheModalTarget({
+                    lesson: null,
+                    classe: rechercheFilterClasse !== 'Toutes' ? rechercheFilterClasse : null,
+                  })
+                }
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>{t.lessonsAddRecherche}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredRecherches.map((lesson) => {
+                const resolved = resolveRechercheLink(lesson.recherche_URL ?? '');
+                return (
+                  <div
+                    key={`prof-dash-recherche-${lesson.id}`}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-extrabold text-indigo-700">
+                          {lesson.classe}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700">
+                          {formatTargetGroupForLang(lesson.groupe, lang)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-700">
+                          {resolved.providerLabel}
+                        </span>
+                      </div>
+                      <p className="font-display text-base font-extrabold text-slate-900" dir="auto">
+                        {getTranslatedLessonTitle(lesson, lang)}
+                      </p>
+                      <a
+                        href={resolved.originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline break-all"
+                      >
+                        <span>{resolved.originalUrl}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      </a>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenLessonRecherche(lesson)}
+                        className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.lessonsViewBtn}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRechercheModalTarget({ lesson, classe: lesson.classe })
+                        }
+                        className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold whitespace-nowrap transition-colors"
+                      >
+                        {t.lessonsEditBtn}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDashboardRecherche(lesson)}
+                        className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold whitespace-nowrap transition-colors"
+                      >
+                        {t.lessonsDeleteBtn}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* SECTION 2 : RÉSULTATS DES ÉVALUATIONS ET EXERCICES */}
       {section === 'results' && (
         <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
@@ -975,7 +1182,7 @@ export function ProfDashboardView({
                   <span>
                     Ouvre <strong>Mes Leçons</strong> pour créer des cours par{' '}
                     <strong>Niveau (1APIC / 2APIC / 3APIC)</strong> et{' '}
-                    <strong>Matière (Microsoft Word / Microsoft Excel)</strong>, puis exporter en
+                    <strong>Groupe</strong>, ajouter des <strong>Recherches</strong> et exporter en
                     PDF.
                   </span>
                 </li>
@@ -1220,6 +1427,16 @@ export function ProfDashboardView({
             </div>
           </div>
         </div>
+      )}
+
+      {rechercheModalTarget && (
+        <ProfRechercheForm
+          lessons={lessons}
+          initialLesson={rechercheModalTarget.lesson}
+          initialClasse={rechercheModalTarget.classe}
+          onSave={handleSaveDashboardRecherche}
+          onClose={() => setRechercheModalTarget(null)}
+        />
       )}
     </div>
   );

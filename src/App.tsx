@@ -25,17 +25,6 @@ import { useLanguage } from './context/LanguageContext';
 
 export default function App() {
   const { t } = useLanguage();
-  
-  useEffect(() => {
-  const profSaved = localStorage.getItem('profMode');
-  if (profSaved === 'true') {
-    setIsProfMode(true);
-    setActiveTab('prof');
-  }
-}, []);
-
-
-    
   const data = useCollegeData();
 
   const [studentId, setStudentId] = useState<string | null>(() => getSavedStudentId());
@@ -53,6 +42,7 @@ export default function App() {
   const [showParentModal, setShowParentModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
+  const [homeLessonSubTab, setHomeLessonSubTab] = useState<'resume' | 'recherche'>('resume');
   const generatedCodeGuardRef = useRef<Set<string>>(new Set());
 
   const activeStudent = data.students.find((s) => s.id === studentId) ?? null;
@@ -111,25 +101,20 @@ export default function App() {
       setShowPinModal(true);
     }
   };
-    const handleUnlockProf = async () => {
-  try {
-    const { signInProfWithGoogle } = await import('./firebase');
-    await signInProfWithGoogle();
-  } catch (e) {
-    alert("Connexion Google annulée. Impossible d'ouvrir le Mode Prof.");
-    return;
-  }
-  setIsProfMode(true);
-  setShowPinModal(false);
-  setShowParentModal(false);
-  setActiveTab('prof');
-};
-    
-    
 
-  
-    const handleOpenLessonFromHome = (lesson: Lesson) => {
+  const handleUnlockProf = () => {
+    setIsProfMode(true);
+    setShowPinModal(false);
+    setShowParentModal(false);
+    setActiveTab('prof');
+  };
+
+  const handleOpenLessonFromHome = (
+    lesson: Lesson,
+    subTab: 'resume' | 'recherche' = 'resume'
+  ) => {
     setHomeLessonId(lesson.id);
+    setHomeLessonSubTab(subTab);
     setActiveTab('lecons');
   };
 
@@ -254,6 +239,7 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setHomeLessonId(null);
+          setHomeLessonSubTab('resume');
           setActiveTab(tab);
         }}
         student={activeStudent}
@@ -297,9 +283,14 @@ export default function App() {
             school={primarySchool}
             isProfMode={isProfMode}
             initialLessonId={homeLessonId}
-            onClearInitialLesson={() => setHomeLessonId(null)}
+            initialSubTab={homeLessonSubTab}
+            onClearInitialLesson={() => {
+              setHomeLessonId(null);
+              setHomeLessonSubTab('resume');
+            }}
             onCreateLesson={data.createLesson}
             onUpdateLesson={data.updateLesson}
+            onSaveRecherche={data.saveLessonRecherche}
             onDeleteLesson={data.deleteLesson}
             onSaveExercise={data.saveExerciseDoc}
             onRecordResult={data.recordQuizResult}
@@ -334,6 +325,8 @@ export default function App() {
             onRegenerateStudentCode={(st) =>
               data.regenerateStudentCode(st, existingStudentCodes)
             }
+            onSaveRecherche={data.saveLessonRecherche}
+            onOpenLessonRecherche={(lesson) => handleOpenLessonFromHome(lesson, 'recherche')}
             onExitProfMode={() => {
               setIsProfMode(false);
               setActiveTab('accueil');

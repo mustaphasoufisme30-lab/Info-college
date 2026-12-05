@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Plus,
@@ -47,6 +47,7 @@ interface LessonsViewProps {
   school: School | null;
   isProfMode: boolean;
   initialLessonId?: string | null;
+  initialSubTab?: 'resume' | 'exercice' | 'evaluation' | 'recherche';
   onClearInitialLesson?: () => void;
   onCreateLesson: (
     titre: string,
@@ -55,6 +56,7 @@ interface LessonsViewProps {
     codeEcole: string
   ) => Promise<string>;
   onUpdateLesson: (lessonId: string, patch: Partial<Lesson>) => Promise<void>;
+  onSaveRecherche: (lessonId: string, rechercheUrl: string, fallbackSchoolCode?: string) => Promise<void>;
   onDeleteLesson: (lessonId: string) => Promise<void>;
   onSaveExercise: (
     lessonId: string,
@@ -98,9 +100,11 @@ export function LessonsView({
   school,
   isProfMode,
   initialLessonId,
+  initialSubTab,
   onClearInitialLesson,
   onCreateLesson,
   onUpdateLesson,
+  onSaveRecherche,
   onDeleteLesson,
   onSaveExercise,
   onRecordResult,
@@ -113,7 +117,16 @@ export function LessonsView({
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
     initialLessonId ?? null
   );
-  const [subTab, setSubTab] = useState<'resume' | 'exercice' | 'evaluation' | 'recherche'>('resume');
+  const [subTab, setSubTab] = useState<'resume' | 'exercice' | 'evaluation' | 'recherche'>(
+    initialSubTab ?? 'resume'
+  );
+
+  useEffect(() => {
+    if (initialLessonId) {
+      setSelectedLessonId(initialLessonId);
+      setSubTab(initialSubTab ?? 'resume');
+    }
+  }, [initialLessonId, initialSubTab]);
 
   const [rechercheModalTarget, setRechercheModalTarget] = useState<{
     lesson?: Lesson | null;
@@ -234,27 +247,25 @@ export function LessonsView({
     }
   };
 
-  
+  const handleSaveRecherche = async (lessonId: string, rechercheUrl: string) => {
+    const targetLesson = lessons.find((l) => l.id === lessonId);
+    const fallbackCode = targetLesson?.codeEcole || school?.codeEcole || '';
+    await onSaveRecherche(lessonId, rechercheUrl, fallbackCode);
+    setRechercheNotice(
+      targetLesson
+        ? `✅ Recherche enregistrée et publiée pour « ${targetLesson.titre} » (${targetLesson.classe}) ! Elle est maintenant visible dans le Tableau de bord Prof et chez les élèves.`
+        : '✅ Recherche enregistrée et publiée pour les élèves !'
+    );
+    if (selectedLessonId && selectedLessonId !== lessonId) {
+      setSelectedLessonId(lessonId);
+      setSubTab('recherche');
+    }
+  };
 
-  const handleSaveRecherche = async (lessonId: string, data: any) => {
-  await onUpdateLesson(lessonId, {
-    recherche: data.recherche ?? data.texte ?? data.text ?? "",
-    recherche_URL: data.recherche_URL ?? data.url ?? data.fileUrl ?? "",
-    rechercheFileName: data.rechercheFileName ?? data.fileName ?? "",
-    rechercheFileType: data.rechercheFileType ?? data.fileType ?? "",
-    statut: "publie",
-  });
-  setRechercheModalTarget(null);
-};
-
-const handleDeleteRecherche = async (lessonId: string) => {
-  await onUpdateLesson(lessonId, {
-    recherche: "",
-    recherche_URL: "",
-    rechercheFileName: "",
-    rechercheFileType: "",
-  });
-};
+  const handleDeleteRecherche = async (lesson: Lesson) => {
+    await onSaveRecherche(lesson.id, '');
+    setRechercheNotice(`🗑️ Recherche supprimée pour « ${lesson.titre} ».`);
+  };
 
   const handleToggleLessonVisibility = async (lesson: Lesson, nextMasquee: boolean) => {
     setTogglingVisibilityId(lesson.id);
@@ -400,6 +411,22 @@ const handleDeleteRecherche = async (lessonId: string) => {
             </div>
           )}
         </div>
+
+        {isProfMode && rechercheNotice && (
+          <div
+            role="status"
+            className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm font-bold text-emerald-800 flex items-center justify-between gap-3"
+          >
+            <span>{rechercheNotice}</span>
+            <button
+              type="button"
+              onClick={() => setRechercheNotice(null)}
+              className="text-xs font-bold text-emerald-700 hover:underline shrink-0"
+            >
+              OK
+            </button>
+          </div>
+        )}
 
         {/* En-tête de la leçon + 4 sous-onglets */}
         <div className="bg-white rounded-3xl border border-slate-200 p-6">
@@ -618,9 +645,6 @@ const handleDeleteRecherche = async (lessonId: string) => {
             onSave={handleSaveRecherche}
             onClose={() => setRechercheModalTarget(null)}
           />
-
-        <LessonRechercheTab lesson={lesson} school={school} isProfMode={isProfMode} onUpdateLesson={onUpdateLesson} />
-      
         )}
 
         {isProfMode && lessonToDelete && (
@@ -944,42 +968,54 @@ const handleDeleteRecherche = async (lessonId: string) => {
         />
       </div>
 
-      {/* CÔTÉ PROF : Liste dédiée des Recherches ajoutées */}
-      {isProfMode && displayedLessons.some((l) => Boolean(l.recherche_URL?.trim())) && (
-        <section
-          aria-label={t.lessonsRecherchesTitle}
-          className="bg-white rounded-3xl border border-indigo-200 p-5 sm:p-6 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-extrabold text-slate-900">
-              {t.lessonsRecherchesTitle}
-            </h2>
-            <button
-              type="button"
-              onClick={() =>
-                setRechercheModalTarget({
-                  lesson: null,
-                  classe: profClassFilter !== 'Toutes' ? profClassFilter : null,
-                })
-              }
-              className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold transition-colors"
-            >
-              {t.lessonsAddRecherche}
-            </button>
-          </div>
-          <div className="space-y-2">
-            {displayedLessons
-              .filter((l) => Boolean(l.recherche_URL?.trim()))
-              .map((lesson) => (
+      {/* Liste dédiée des Recherches publiées (Prof : toutes les recherches ; Élève : ses recherches autorisées) */}
+      {(() => {
+        const recherchesList = isProfMode
+          ? lessons.filter((l) => Boolean(l.recherche_URL?.trim()))
+          : authorizedLessons.filter((l) => Boolean(l.recherche_URL?.trim()));
+        if (recherchesList.length === 0) return null;
+        return (
+          <section
+            data-testid="lessons-recherches-section"
+            aria-label={t.lessonsRecherchesTitle}
+            className="bg-white rounded-3xl border border-indigo-200 p-5 sm:p-6 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-extrabold text-slate-900">
+                {t.lessonsRecherchesTitle} ({recherchesList.length})
+              </h2>
+              {isProfMode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRechercheModalTarget({
+                      lesson: null,
+                      classe: profClassFilter !== 'Toutes' ? profClassFilter : null,
+                    })
+                  }
+                  className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold transition-colors"
+                >
+                  {t.lessonsAddRecherche}
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {recherchesList.map((lesson) => (
                 <div
                   key={`recherche-row-${lesson.id}`}
                   className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
                 >
-                  <p className="text-sm font-bold text-slate-900 min-w-0">
-                    <span dir="auto">{getTranslatedLessonTitle(lesson, lang)}</span>
-                    <span className="text-slate-400 mx-1.5">-</span>
-                    <span className="text-indigo-700">{lesson.classe}</span>
-                  </p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      <span dir="auto">{getTranslatedLessonTitle(lesson, lang)}</span>
+                      <span className="text-slate-400 mx-1.5">-</span>
+                      <span className="text-indigo-700">{lesson.classe}</span>
+                      <span className="text-slate-400 mx-1.5">·</span>
+                      <span className="text-xs font-semibold text-slate-600">
+                        {formatTargetGroupForLang(lesson.groupe, lang)}
+                      </span>
+                    </p>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -987,32 +1023,37 @@ const handleDeleteRecherche = async (lessonId: string) => {
                         setSelectedLessonId(lesson.id);
                         setSubTab('recherche');
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
                     >
-                      {t.lessonsViewBtn}
+                      {isProfMode ? t.lessonsViewBtn : t.lessonsSeeRecherche}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRechercheModalTarget({ lesson, classe: lesson.classe })
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors whitespace-nowrap"
-                    >
-                      {t.lessonsEditBtn}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRecherche(lesson)}
-                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors whitespace-nowrap"
-                    >
-                      {t.lessonsDeleteBtn}
-                    </button>
+                    {isProfMode && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRechercheModalTarget({ lesson, classe: lesson.classe })
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors whitespace-nowrap"
+                        >
+                          {t.lessonsEditBtn}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecherche(lesson)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors whitespace-nowrap"
+                        >
+                          {t.lessonsDeleteBtn}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
-          </div>
-        </section>
-      )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Liste des leçons (vide par défaut, aucune leçon pré-remplie) */}
       {displayedLessons.length === 0 ? (

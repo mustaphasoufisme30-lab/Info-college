@@ -9,12 +9,15 @@ import {
   WORD_ONLINE_URL,
   computeDashboardStats,
   evaluateQuiz,
+  filterRecherchesForStudent,
   filterValidatedStudentsForProf,
   generateStudentCode,
   getCollegeLevel,
+  getLessonsWithRecherche,
   hasStudentPhoto,
   resolveRechercheLink,
   validateProfCodeChange,
+  validateRechercheUrl,
   verifyParentChildLink,
 } from './collegeLogic.ts';
 import { getContenuPourEleve } from './studentFilter.ts';
@@ -274,4 +277,80 @@ test('generateStudentCode, verifyParentChildLink, getCollegeLevel, resolveRecher
   });
   assert.equal(pinOk.ok, true);
   assert.equal(pinOk.nextCode, '5678');
+});
+
+test('validateRechercheUrl, getLessonsWithRecherche, and filterRecherchesForStudent', () => {
+  const bare = validateRechercheUrl('www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(bare.ok, true);
+  if (bare.ok) {
+    assert.equal(bare.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  }
+
+  const badScheme = validateRechercheUrl('javascript:alert(1)');
+  assert.equal(badScheme.ok, false);
+
+  const sampleLessons: Lesson[] = [
+    {
+      id: 'l_rec_1',
+      titre: 'Mise en page',
+      classe: '1APIC',
+      niveau: '1APIC',
+      groupe: 'A',
+      codeEcole: 'INFOCOLLEGE-2026',
+      resume: '',
+      contenu: '',
+      recherche_URL: 'https://fr.wikipedia.org/wiki/Microsoft_Word',
+      masquee: false,
+      statut: 'publie',
+      createdAt: '2026-01-01',
+    },
+    {
+      id: 'l_rec_2',
+      titre: 'Formules Excel',
+      classe: '2APIC',
+      niveau: '2APIC',
+      groupe: 'Tous',
+      codeEcole: 'INFOCOLLEGE-2026',
+      resume: '',
+      contenu: '',
+      recherche_URL: 'https://youtu.be/dQw4w9WgXcQ',
+      masquee: false,
+      statut: 'publie',
+      createdAt: '2026-01-02',
+    },
+    {
+      id: 'l_no_rec',
+      titre: 'Sans recherche',
+      classe: '1APIC',
+      niveau: '1APIC',
+      groupe: 'Tous',
+      codeEcole: 'INFOCOLLEGE-2026',
+      resume: '',
+      contenu: '',
+      recherche_URL: '',
+      masquee: false,
+      statut: 'publie',
+      createdAt: '2026-01-03',
+    },
+  ];
+
+  const allRech = getLessonsWithRecherche(sampleLessons);
+  assert.deepEqual(
+    allRech.map((l) => l.id),
+    ['l_rec_1', 'l_rec_2']
+  );
+
+  // MOCK_STUDENTS[0] is 1APIC Groupe A
+  const forStudent1 = filterRecherchesForStudent(sampleLessons, MOCK_STUDENTS[0], 'INFOCOLLEGE-2026');
+  assert.deepEqual(
+    forStudent1.map((l) => l.id),
+    ['l_rec_1']
+  );
+
+  // MOCK_STUDENTS[1] is 2APIC Groupe B
+  const forStudent2 = filterRecherchesForStudent(sampleLessons, MOCK_STUDENTS[1], 'INFOCOLLEGE-2026');
+  assert.deepEqual(
+    forStudent2.map((l) => l.id),
+    ['l_rec_2']
+  );
 });

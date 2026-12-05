@@ -1,120 +1,247 @@
 import { useEffect, useState } from 'react';
-import { Download, FileUp, Trash2, CheckCircle2, RefreshCw } from 'lucide-react';
-import type { Lesson, School } from '../types';
-import { compressImageToBase64, readSmallPdfAsDataUrl } from '../utils/mediaAndPdf';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
+import type { Lesson } from '../types';
+import { formatAnneeCollege, resolveRechercheLink } from '../utils/collegeLogic';
+import { useLanguage } from '../context/LanguageContext';
+import { formatLevelForLang, getTranslatedLessonTitle } from '../utils/i18n';
 
-interface Props {
+interface LessonRechercheTabProps {
   lesson: Lesson;
-  school: School | null;
   isProfMode: boolean;
-  onUpdateLesson: (lessonId: string, patch: Partial<Lesson>) => Promise<void>;
+  onBackToLessons: () => void;
+  onOpenEditRecherche?: (lesson: Lesson) => void;
+  onDeleteRecherche?: (lesson: Lesson) => Promise<void>;
 }
 
-export function LessonRechercheTab({ lesson, isProfMode, onUpdateLesson }: Props) {
-  const [draftText, setDraftText] = useState((lesson as any).recherche || '');
-  const [pendingFileUrl, setPendingFileUrl] = useState('');
-  const [pendingFileName, setPendingFileName] = useState('');
-  const [pendingFileType, setPendingFileType] = useState('');
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+export function LessonRechercheTab({
+  lesson,
+  isProfMode,
+  onBackToLessons,
+  onOpenEditRecherche,
+  onDeleteRecherche,
+}: LessonRechercheTabProps) {
+  const { lang, t } = useLanguage();
+  const translatedTitle = getTranslatedLessonTitle(lesson, lang);
+  const rawUrl = (lesson.recherche_URL ?? '').trim();
+  const [iframeBlocked, setIframeBlocked] = useState(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setDraftText((lesson as any).recherche || '');
-    setPendingFileUrl(''); setPendingFileName(''); setPendingFileType('');
-    setStatus(null); setError(null);
-  }, [lesson.id]);
-
-  // 1. JOINDRE = JUSTE PREVIEW, PAS D'ENREGISTREMENT
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    const input = e.currentTarget;
-    if (!file) return;
-    setError(null); setStatus(null);
-    try {
-      if (file.type === 'application/pdf') {
-        const { dataUrl } = await readSmallPdfAsDataUrl(file);
-        setPendingFileUrl(dataUrl); setPendingFileName(file.name); setPendingFileType('pdf');
-        setStatus(`PDF « ${file.name} » prêt. Touche Enregistrer pour publier.`);
-      } else if (file.type.startsWith('image/')) {
-        const { dataUrl } = await compressImageToBase64(file, 1000, 0.75);
-        setPendingFileUrl(dataUrl); setPendingFileName(file.name); setPendingFileType('image');
-        setStatus(`Image « ${file.name} » prête. Touche Enregistrer pour publier.`);
-      } else {
-        setError('Choisis un PDF ou une image JPG / PNG.');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur fichier.');
-    } finally {
-      input.value = '';
-    }
-  };
-
-  // 2. ENREGISTRER = TEXTE + FICHIER ENSEMBLE
-  const handlePublish = async () => {
-    const finalUrl = pendingFileUrl || (lesson as any).recherche_URL || '';
-    const finalName = pendingFileName || (lesson as any).rechercheFileName || '';
-    const finalType = pendingFileType || (lesson as any).rechercheFileType || '';
-    if (!draftText.trim() && !finalUrl) {
-      setError('Écris la recherche ou joins un fichier avant de publier.');
-      return;
-    }
-    setSaving(true); setError(null);
-    try {
-      await onUpdateLesson(lesson.id, {
-        recherche: draftText.trim(),
-        recherche_URL: finalUrl,
-        rechercheFileName: finalName,
-        rechercheFileType: finalType,
-        statut: 'publie',
-      } as any);
-      setPendingFileUrl(''); setPendingFileName(''); setPendingFileType('');
-      setStatus('✅ Recherche enregistrée ! Tous les élèves la voient.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur enregistrement.');
-    } finally { setSaving(false); }
-  };
+    setIframeBlocked(false);
+    setIframeLoaded(false);
+  }, [lesson.id, rawUrl]);
 
   const handleDelete = async () => {
-    await onUpdateLesson(lesson.id, { recherche: '', recherche_URL: '', rechercheFileName: '', rechercheFileType: '' } as any);
-    setDraftText(''); setStatus('Recherche supprimée.');
+    if (!onDeleteRecherche) return;
+    setDeleting(true);
+    try {
+      await onDeleteRecherche(lesson);
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const url = (lesson as any).recherche_URL || '';
-  const texte = (lesson as any).recherche || '';
-  const fileName = (lesson as any).rechercheFileName || '';
-  const fileType = (lesson as any).rechercheFileType || '';
-  const hasPublished = lesson.statut === 'publie' && (Boolean(texte.trim()) || Boolean(url));
+  if (!rawUrl) {
+    return (
+      <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center space-y-4">
+        <div className="text-5xl" aria-hidden="true">
+          🔍
+        </div>
+        <h2 className="font-display text-xl font-extrabold text-slate-900">
+          {t.rechercheNoneTitle}
+        </h2>
+        <p className="text-sm text-slate-600 max-w-md mx-auto">
+          {isProfMode ? t.rechercheNoneProf : t.rechercheNoneStudent}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          {isProfMode && onOpenEditRecherche && (
+            <button
+              type="button"
+              onClick={() => onOpenEditRecherche(lesson)}
+              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm transition-colors"
+            >
+              <span>{t.lessonsAddRecherche}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onBackToLessons}
+            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold inline-flex items-center gap-2 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+            <span>{t.lessonsBackToLessons}</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const resolved = resolveRechercheLink(rawUrl);
+  const isVideoEmbed = resolved.kind === 'drive' || resolved.kind === 'youtube';
 
   return (
-    <div className="space-y-8 w-full">
-      <section className="w-full max-w-[800px] mx-auto bg-white rounded-[16px] border p-5">
-        <h3 className="text-[22px] font-extrabold text-[#1E3A8A]">🔍 Recherche</h3>
-        {status && <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm font-bold text-emerald-700 flex gap-2"><CheckCircle2 className="w-5 h-5"/> {status}</div>}
-        {error && <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-bold text-rose-700">⚠️ {error}</div>}
+    <section
+      data-testid="lesson-recherche-viewer"
+      className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 space-y-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold text-blue-600 uppercase tracking-wide">
+            🔍 {t.lessonsTabRecherche} ·{' '}
+            {lang === 'fr' ? formatAnneeCollege(lesson.classe) : formatLevelForLang(lesson.classe, lang)} ({lesson.classe}) ·{' '}
+            {resolved.providerLabel}
+          </p>
+          <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
+            {translatedTitle}
+          </h2>
+        </div>
 
-        {isProfMode && (
-          <div className="space-y-3 mt-4 pb-5 border-b">
-            <textarea value={draftText} onChange={(e) => setDraftText(e.target.value)} placeholder="✍️ Écris la recherche ici..." rows={5} className="w-full rounded-xl border p-3 text-[15px]" />
-            <div className="flex flex-wrap gap-2">
-              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold cursor-pointer"><FileUp className="w-4 h-4"/> 📎 Joindre Fichier / Image<input type="file" accept="application/pdf,image/*" onChange={handleFileChange} className="hidden" /></label>
-              <button onClick={handlePublish} disabled={saving} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold disabled:opacity-60 inline-flex gap-2">{saving ? <RefreshCw className="w-4 h-4 animate-spin"/> : <CheckCircle2 className="w-4 h-4"/>} {saving ? 'Enregistrement...' : '✅ Enregistrer / Publier'}</button>
-              {(texte || url) && <button onClick={handleDelete} className="px-4 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-sm font-bold flex gap-1"><Trash2 className="w-4 h-4"/> Supprimer</button>}
+        <div className="flex flex-wrap items-center gap-2">
+          {isProfMode && onOpenEditRecherche && (
+            <button
+              type="button"
+              onClick={() => onOpenEditRecherche(lesson)}
+              className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>{t.lessonsEditBtn}</span>
+            </button>
+          )}
+          {isProfMode && onDeleteRecherche && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDelete}
+              className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>{deleting ? '…' : t.lessonsDeleteBtn}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onBackToLessons}
+            className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+            <span>{t.lessonsBackToLessons}</span>
+          </button>
+        </div>
+      </div>
+
+      {isVideoEmbed ? (
+        <div className="space-y-4">
+          <div className="relative w-full aspect-video min-h-[240px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-950">
+            {!iframeLoaded && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-white/90 gap-2 pointer-events-none">
+                <span className="text-3xl" aria-hidden="true">
+                  🎬
+                </span>
+                <p className="text-xs sm:text-sm font-bold">
+                  {t.rechercheLoadingVideo(resolved.providerLabel)}
+                </p>
+              </div>
+            )}
+            <iframe
+              src={resolved.embedUrl}
+              title={translatedTitle}
+              className="relative z-10 w-full h-full border-0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              onLoad={() => setIframeLoaded(true)}
+              onError={() => setIframeBlocked(true)}
+            />
+          </div>
+
+          <div
+            className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+              iframeBlocked ? 'bg-amber-50 border-amber-200' : 'bg-blue-50 border-blue-200'
+            }`}
+          >
+            <p className="text-sm font-bold text-slate-900">{t.rechercheBlockedMsg}</p>
+            <a
+              href={resolved.originalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold whitespace-nowrap shadow-sm transition-colors"
+            >
+              <span>🔗 {t.rechercheOpenExternal}</span>
+              <ExternalLink className="w-4 h-4" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {!iframeBlocked ? (
+            <>
+              <div className="relative w-full h-[460px] sm:h-[560px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-50">
+                {!iframeLoaded && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-600 gap-2 p-6 text-center pointer-events-none">
+                    <span className="text-3xl" aria-hidden="true">
+                      🌐
+                    </span>
+                    <p className="text-sm font-bold text-slate-800">
+                      Chargement de la recherche dans INFORMATIQUE COLLÈGE…
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Si la page reste vide, utilise le bouton « 🔗 Ouvrir la recherche » juste en dessous.
+                    </p>
+                  </div>
+                )}
+                <iframe
+                  src={resolved.embedUrl}
+                  title={`Recherche : ${lesson.titre}`}
+                  className="relative z-10 w-full h-full border-0 bg-white"
+                  allow="autoplay; fullscreen; picture-in-picture"
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setIframeLoaded(true)}
+                  onError={() => setIframeBlocked(true)}
+                />
+              </div>
+
+              <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-900">
+                    Ce site ne peut pas s&apos;afficher ici. Clique pour ouvrir la recherche :
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIframeBlocked(true)}
+                    className="text-xs font-semibold text-blue-700 hover:underline"
+                  >
+                    Masquer l&apos;aperçu bloqué
+                  </button>
+                </div>
+                <a
+                  href={resolved.originalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-sm transition-colors"
+                >
+                  <span>🔗 Ouvrir la recherche</span>
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                </a>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-2xl bg-blue-50 border-2 border-blue-200 p-8 text-center space-y-4">
+              <div className="text-5xl" aria-hidden="true">
+                🌐
+              </div>
+              <p className="font-display text-lg font-extrabold text-slate-900 max-w-lg mx-auto">
+                Ce site ne peut pas s&apos;afficher ici. Clique pour ouvrir la recherche :
+              </p>
+              <a
+                href={resolved.originalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-base font-extrabold shadow-sm transition-colors"
+              >
+                <span>🔗 Ouvrir la recherche</span>
+                <ExternalLink className="w-5 h-5" aria-hidden="true" />
+              </a>
             </div>
-            {pendingFileUrl && pendingFileType === 'image' && <img src={pendingFileUrl} className="w-full rounded-xl border" alt="Aperçu" />}
-            {pendingFileUrl && pendingFileType === 'pdf' && <p className="text-sm font-bold">📎 {pendingFileName} prêt à publier</p>}
-          </div>
-        )}
-
-        {!hasPublished ? (
-          <div className="rounded-[16px] bg-[#FFFBEB] border border-[#FDE68A] p-6 text-center mt-4"><div className="text-5xl mb-3">🔍💻</div><p className="text-lg font-extrabold text-[#1E3A8A]">Pas encore de recherche</p><p className="text-sm text-slate-500 mt-1">{isProfMode ? 'Écris ou joins, puis publie.' : 'Ton professeur n’a pas encore publié de recherche.'}</p></div>
-        ) : (
-          <div className="space-y-4 mt-4">
-            {texte && <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{texte}</p>}
-            {url && (fileType === 'pdf' ? <a href={url} download={fileName || 'recherche.pdf'} className="inline-flex gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"><Download className="w-4 h-4"/> Télécharger {fileName}</a> : <img src={url} className="w-full rounded-xl border" alt="Recherche" />)}
-          </div>
-        )}
-      </section>
-    </div>
+          )}
+        </div>
+      )}
+    </section>
   );
-    }
+}

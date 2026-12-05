@@ -5,6 +5,7 @@ import {
   filterLessonsForStudent,
   getAvatarEmoji,
   getCollegeLevel,
+  getLessonsWithRecherche,
 } from '../utils/collegeLogic';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -20,7 +21,7 @@ interface HomeViewProps {
   lessons: Lesson[];
   isProfMode: boolean;
   onNavigate: (tab: ActiveTab) => void;
-  onOpenLessonFromHome: (lesson: Lesson) => void;
+  onOpenLessonFromHome: (lesson: Lesson, subTab?: 'resume' | 'recherche') => void;
 }
 
 export function HomeView({
@@ -40,7 +41,9 @@ export function HomeView({
         )
       : student
         ? filterLessonsForStudent(lessons, student, school?.codeEcole)
-        : lessons.slice(0, 4);
+        : lessons;
+
+  const visibleRecherches = getLessonsWithRecherche(studentLessons);
 
   const levelInfo = getCollegeLevel(student?.points ?? 0);
 
@@ -231,28 +234,51 @@ export function HomeView({
             </div>
           ) : (
             <div className="space-y-3">
-              {studentLessons.slice(0, 4).map((lesson) => (
-                <button
-                  key={lesson.id}
-                  type="button"
-                  onClick={() => onOpenLessonFromHome(lesson)}
-                  className="w-full text-start p-4 rounded-2xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-900 truncate">
-                      {getTranslatedLessonTitle(lesson, lang)}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {lesson.classe} · {formatTargetGroupForLang(lesson.groupe, lang)} ·{' '}
-                      {t.homeLessonMeta}
-                    </p>
+              {studentLessons.slice(0, 4).map((lesson) => {
+                const hasRecherche = Boolean(lesson.recherche_URL?.trim());
+                return (
+                  <div
+                    key={lesson.id}
+                    className="w-full p-4 rounded-2xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onOpenLessonFromHome(lesson, 'resume')}
+                      className="flex-1 min-w-0 text-start"
+                    >
+                      <p className="font-bold text-slate-900 truncate">
+                        {getTranslatedLessonTitle(lesson, lang)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {lesson.classe} · {formatTargetGroupForLang(lesson.groupe, lang)} ·{' '}
+                        {t.homeLessonMeta}
+                      </p>
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {hasRecherche && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLessonFromHome(lesson, 'recherche')}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold whitespace-nowrap transition-colors"
+                        >
+                          {t.lessonsSeeRecherche}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={getTranslatedLessonTitle(lesson, lang)}
+                        onClick={() => onOpenLessonFromHome(lesson, 'resume')}
+                        className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-100 transition-colors"
+                      >
+                        <ArrowRight
+                          className="w-4 h-4 rtl:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
                   </div>
-                  <ArrowRight
-                    className="w-4 h-4 text-blue-600 shrink-0 rtl:rotate-180"
-                    aria-hidden="true"
-                  />
-                </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -306,6 +332,54 @@ export function HomeView({
           </div>
         </div>
       </section>
+
+      {/* Section dédiée : Recherches publiées pour l'élève (ou aperçu prof) */}
+      {visibleRecherches.length > 0 && (
+        <section
+          data-testid="home-recherches-section"
+          className="bg-white rounded-3xl border border-indigo-200 p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900">
+                {t.homeRecherchesTitle} ({visibleRecherches.length})
+              </h2>
+              <p className="text-sm text-slate-500 mt-0.5">{t.homeRecherchesSub}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('lecons')}
+              className="text-sm font-semibold text-indigo-600 hover:text-indigo-700 whitespace-nowrap"
+            >
+              {t.homeSeeAll}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {visibleRecherches.map((lesson) => (
+              <div
+                key={`home-recherche-${lesson.id}`}
+                className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900 truncate" dir="auto">
+                    {getTranslatedLessonTitle(lesson, lang)}
+                  </p>
+                  <p className="text-xs text-indigo-700 font-semibold mt-0.5">
+                    {lesson.classe} · {formatTargetGroupForLang(lesson.groupe, lang)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenLessonFromHome(lesson, 'recherche')}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold whitespace-nowrap shadow-xs transition-colors"
+                >
+                  {t.lessonsSeeRecherche}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

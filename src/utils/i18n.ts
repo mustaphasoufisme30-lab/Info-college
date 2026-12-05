@@ -99,6 +99,8 @@ export interface TranslationPack {
   homeNoLessons: string;
   homeNoLessonsSub: string;
   homeLessonMeta: string;
+  homeRecherchesTitle: string;
+  homeRecherchesSub: string;
   homeOfficeToolsTitle: string;
   homeOfficeToolsSub: string;
 
@@ -222,6 +224,10 @@ export interface TranslationPack {
   profFilterPhotoAll: string;
   profFilterPhotoWith: string;
   profFilterPhotoWithout: string;
+  profRecherchesTab: string;
+  profRecherchesTitle: string;
+  profRecherchesSub: string;
+  profRecherchesEmpty: string;
 }
 
 const FR: TranslationPack = {
@@ -310,7 +316,9 @@ const FR: TranslationPack = {
   homeNoLessons: 'Aucune leçon pour le moment',
   homeNoLessonsSub:
     'Les leçons ajoutées par Prof Mahfoud Mustapha apparaîtront ici automatiquement.',
-  homeLessonMeta: 'Résumé · Exercice · Évaluation',
+  homeLessonMeta: 'Résumé · Exercice · Évaluation · Recherche',
+  homeRecherchesTitle: '🔍 Recherches à consulter',
+  homeRecherchesSub: 'Liens et ressources ajoutés par Prof Mahfoud Mustapha pour ta classe.',
   homeOfficeToolsTitle: 'Bureautique en ligne',
   homeOfficeToolsSub: 'Ouvre Microsoft Word ou Microsoft Excel directement dans le site.',
 
@@ -435,6 +443,12 @@ const FR: TranslationPack = {
   profFilterPhotoAll: 'Tous',
   profFilterPhotoWith: 'Avec photo',
   profFilterPhotoWithout: 'Sans photo',
+  profRecherchesTab: 'Recherches',
+  profRecherchesTitle: '🔍 Recherches publiées',
+  profRecherchesSub:
+    'Retrouve ici toutes les recherches sauvegardées. Elles s’affichent automatiquement dans l’espace des élèves du niveau et du groupe correspondants.',
+  profRecherchesEmpty:
+    'Aucune recherche enregistrée pour le moment. Clique sur « Ajouter une Recherche » pour en publier une.',
 };
 
 const AR: TranslationPack = {
@@ -520,7 +534,9 @@ const AR: TranslationPack = {
   homeSeeAll: 'عرض الكل ←',
   homeNoLessons: 'لا توجد دروس حالياً',
   homeNoLessonsSub: 'ستظهر الدروس التي يضيفها Prof Mahfoud Mustapha هنا تلقائياً.',
-  homeLessonMeta: 'ملخص · تمرين · تقييم',
+  homeLessonMeta: 'ملخص · تمرين · تقييم · بحث',
+  homeRecherchesTitle: '🔍 أبحاث وموارد للمراجعة',
+  homeRecherchesSub: 'روابط وموارد أضافها Prof Mahfoud Mustapha لقسمك.',
   homeOfficeToolsTitle: 'المكتبيات عبر الإنترنت',
   homeOfficeToolsSub: 'افتح Microsoft Word أو Microsoft Excel مباشرة داخل الموقع.',
 
@@ -643,6 +659,12 @@ const AR: TranslationPack = {
   profFilterPhotoAll: 'الكل (Tous)',
   profFilterPhotoWith: 'بصورة (Avec photo)',
   profFilterPhotoWithout: 'بدون صورة (Sans photo)',
+  profRecherchesTab: 'الأبحاث',
+  profRecherchesTitle: '🔍 الأبحاث المنشورة',
+  profRecherchesSub:
+    'تجد هنا جميع الأبحاث المحفوظة، وتظهر تلقائياً في فضاء التلاميذ حسب المستوى والفوج.',
+  profRecherchesEmpty:
+    'لا يوجد أي بحث محفوظ حالياً. اضغط على « إضافة بحث » لنشر أول بحث.',
 };
 
 const EN: TranslationPack = {
@@ -731,7 +753,9 @@ const EN: TranslationPack = {
   homeNoLessons: 'No lessons yet',
   homeNoLessonsSub:
     'Lessons added by Prof Mahfoud Mustapha will appear here automatically.',
-  homeLessonMeta: 'Summary · Exercise · Evaluation',
+  homeLessonMeta: 'Summary · Exercise · Evaluation · Research',
+  homeRecherchesTitle: '🔍 Research Resources',
+  homeRecherchesSub: 'Links and resources published by Prof Mahfoud Mustapha for your class.',
   homeOfficeToolsTitle: 'Online Office Tools',
   homeOfficeToolsSub: 'Launch Microsoft Word or Microsoft Excel right inside the website.',
 
@@ -855,6 +879,12 @@ const EN: TranslationPack = {
   profFilterPhotoAll: 'All (Tous)',
   profFilterPhotoWith: 'With photo',
   profFilterPhotoWithout: 'Without photo',
+  profRecherchesTab: 'Research',
+  profRecherchesTitle: '🔍 Published Research Links',
+  profRecherchesSub:
+    'Manage all saved research links here. They automatically appear for students in the matching level and group.',
+  profRecherchesEmpty:
+    'No research links saved yet. Click "Add Research Link" to publish one.',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationPack> = {

@@ -187,7 +187,12 @@ export function useCollegeData() {
             resumePDF_URL: typeof data.resumePDF_URL === 'string' ? data.resumePDF_URL : '',
             resumeFileName: typeof data.resumeFileName === 'string' ? data.resumeFileName : '',
             resumeFileType: (data.resumeFileType ?? '') as Lesson['resumeFileType'],
-            recherche_URL: typeof data.recherche_URL === 'string' ? data.recherche_URL : '',
+            recherche_URL:
+              typeof data.recherche_URL === 'string'
+                ? data.recherche_URL.trim()
+                : typeof data.rechercheUrl === 'string'
+                  ? data.rechercheUrl.trim()
+                  : '',
             masquee: Boolean(data.masquee),
             statut: data.statut === 'publie' ? 'publie' : 'brouillon',
             createdAt: String(data.createdAt ?? ''),
@@ -458,11 +463,42 @@ export function useCollegeData() {
   );
 
   const updateLesson = useCallback(async (lessonId: string, patch: Partial<Lesson>) => {
+    const now = new Date().toISOString();
     await updateDoc(doc(db, 'lessons', lessonId), {
       ...patch,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     });
+    setLessons((prev) =>
+      prev.map((l) => (l.id === lessonId ? { ...l, ...patch, updatedAt: now } : l))
+    );
   }, []);
+
+  const saveLessonRecherche = useCallback(
+    async (lessonId: string, rechercheUrl: string, fallbackSchoolCode?: string) => {
+      const cleanUrl = rechercheUrl.trim();
+      const now = new Date().toISOString();
+      const patch: Partial<Lesson> = cleanUrl
+        ? {
+            recherche_URL: cleanUrl,
+            statut: 'publie',
+            masquee: false,
+            ...(fallbackSchoolCode?.trim()
+              ? { codeEcole: fallbackSchoolCode.trim().toUpperCase() }
+              : {}),
+          }
+        : {
+            recherche_URL: '',
+          };
+      await updateDoc(doc(db, 'lessons', lessonId), {
+        ...patch,
+        updatedAt: now,
+      });
+      setLessons((prev) =>
+        prev.map((l) => (l.id === lessonId ? { ...l, ...patch, updatedAt: now } : l))
+      );
+    },
+    []
+  );
 
   const deleteLesson = useCallback(async (lessonId: string) => {
     await deleteDoc(doc(db, 'lessons', lessonId));
@@ -563,6 +599,7 @@ export function useCollegeData() {
     linkParentToStudent,
     createLesson,
     updateLesson,
+    saveLessonRecherche,
     deleteLesson,
     saveExerciseDoc,
     recordQuizResult,

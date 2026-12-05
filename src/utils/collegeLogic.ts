@@ -348,6 +348,18 @@ export function filterLessonsForStudent(
   });
 }
 
+export function getLessonsWithRecherche(lessons: Lesson[]): Lesson[] {
+  return lessons.filter((l) => Boolean(l.recherche_URL && l.recherche_URL.trim().length > 0));
+}
+
+export function filterRecherchesForStudent(
+  lessons: Lesson[],
+  student: Student,
+  schoolCode?: string
+): Lesson[] {
+  return getLessonsWithRecherche(filterLessonsForStudent(lessons, student, schoolCode));
+}
+
 export function filterValidatedStudentsForProf(
   students: Student[],
   filters: {
@@ -606,8 +618,14 @@ export function validateRechercheUrl(raw: string): { ok: true; url: string } | {
   if (!trimmed) {
     return { ok: false, error: 'Colle un lien commençant par https:// ou http://.' };
   }
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  const candidate = hasScheme
+    ? trimmed
+    : /^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(trimmed)
+      ? `https://${trimmed}`
+      : trimmed;
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(candidate);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return { ok: false, error: 'Seuls les liens https:// ou http:// sont acceptés.' };
     }
