@@ -10,11 +10,11 @@ export function OfficeOnlineView({ app }: OfficeOnlineViewProps) {
   const { t } = useLanguage();
   const isWord = app === 'word';
   
-  // Lien pour créer un NOUVEAU document vide - Option 2
-  const targetUrl = isWord ? 'https://word.new' : 'https://excel.new';
+  // Google - 1 seul compte Gmail pour les 2
+  const targetUrl = isWord ? 'https://docs.new' : 'https://sheets.new';
   const cardTitle = isWord ? t.wordCardTitle : t.excelCardTitle;
   const cardDesc = isWord ? t.wordCardDesc : t.excelCardDesc;
-  const badgeLetter = isWord ? 'W' : 'X';
+  const badgeLetter = isWord ? 'D' : 'S';
 
   return (
     <div className="space-y-6">
@@ -52,14 +52,14 @@ export function OfficeOnlineView({ app }: OfficeOnlineViewProps) {
               className={`px-7 py-3.5 rounded-2xl bg-white font-extrabold text-base shadow-md inline-flex items-center gap-2.5 ${isWord ? 'text-blue-700' : 'text-emerald-800'}`}
             >
               {isWord ? <FileText className="w-5 h-5" /> : <Table2 className="w-5 h-5" />}
-              <span>{isWord ? 'Créer un nouveau document Word' : 'Créer un nouveau tableau Excel'}</span>
+              <span>{isWord ? 'Créer un nouveau Google Docs' : 'Créer un nouveau Google Sheets'}</span>
               <ExternalLink className="w-4 h-4" />
             </a>
           </div>
 
           <p className="text-sm text-white/85 bg-white/10 rounded-xl p-3">
-            Sur téléphone : installe l'appli {isWord ? 'Word' : 'Excel'} (gratuite) pour écrire.<br />
-            Sur ordinateur : ça s'ouvre directement.
+            Il faut juste un compte Gmail (gratuit).<br />
+            Sur téléphone : installe l'appli {isWord ? 'Google Docs' : 'Google Sheets'} (gratuite).
           </p>
         </div>
       </section>
