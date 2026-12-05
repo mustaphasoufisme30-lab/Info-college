@@ -234,15 +234,27 @@ export function LessonsView({
     }
   };
 
-  const handleSaveRecherche = async (lessonId: string, rechercheUrl: string) => {
-    await onUpdateLesson(lessonId, { recherche_URL: rechercheUrl });
-    setRechercheNotice('✅ Recherche enregistrée avec succès !');
-  };
+  
 
-  const handleDeleteRecherche = async (lesson: Lesson) => {
-    await onUpdateLesson(lesson.id, { recherche_URL: '' });
-    setRechercheNotice(`🗑️ Recherche supprimée pour « ${lesson.titre} ».`);
-  };
+  const handleSaveRecherche = async (lessonId: string, data: any) => {
+  await onUpdateLesson(lessonId, {
+    recherche: data.recherche ?? data.texte ?? data.text ?? "",
+    recherche_URL: data.recherche_URL ?? data.url ?? data.fileUrl ?? "",
+    rechercheFileName: data.rechercheFileName ?? data.fileName ?? "",
+    rechercheFileType: data.rechercheFileType ?? data.fileType ?? "",
+    statut: "publie",
+  });
+  setRechercheModalTarget(null);
+};
+
+const handleDeleteRecherche = async (lessonId: string) => {
+  await onUpdateLesson(lessonId, {
+    recherche: "",
+    recherche_URL: "",
+    rechercheFileName: "",
+    rechercheFileType: "",
+  });
+};
 
   const handleToggleLessonVisibility = async (lesson: Lesson, nextMasquee: boolean) => {
     setTogglingVisibilityId(lesson.id);
